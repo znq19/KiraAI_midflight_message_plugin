@@ -34,6 +34,10 @@ from core.chat.message_elements import (
 )
 
 
+# midflight 注入块边界：给主 LLM 看，也供记忆插件稳定识别。
+MIDFLIGHT_START = "[[MIDFLIGHT_INBOX_START]]"
+MIDFLIGHT_END = "[[MIDFLIGHT_INBOX_END]]"
+
 # 已消费 message_id 的存活时间（秒）
 DEDUP_TTL = 600
 # 自动读取官方配置失败时的保守内置兜底
@@ -79,7 +83,7 @@ OVERRIDABLE_KEYS = {
     "whitelist_enabled", "whitelist_users", "max_inject_per_run",
     "max_inject_per_step",
     "freshness_seconds", "max_length", "block_patterns", "template",
-    "inject_hint", "inject_hint_text", "inject_timeout_steps",
+    "inject_hint", "inject_hint_text", "inject_marker", "inject_timeout_steps",
     "inject_grace_seconds", "debug",
     "system_trigger_passthrough", "notice_skip_stop",
 }
@@ -212,6 +216,7 @@ class MidflightMessagePlugin(BasePlugin):
         self.template = str(inject.get("template", "") or "")
         self.inject_hint = bool(inject.get("inject_hint", True))
         self.inject_hint_text = str(inject.get("inject_hint_text", "") or "") or DEFAULT_INJECT_HINT
+        self.inject_marker = bool(inject.get("inject_marker", True))
 
         media = cfg.get("section_media", {}) or {}
         # 媒体流入开关：语音/图片/文件/合并转发，默认全部允许
@@ -525,6 +530,10 @@ class MidflightMessagePlugin(BasePlugin):
         inject_block = "\n".join(line for line in lines if line)
         if inject_block.strip() and cfg.get("inject_hint") and cfg.get("inject_hint_text"):
             inject_block = inject_block + "\n" + cfg["inject_hint_text"]
+        if inject_block.strip() and cfg.get("inject_marker", True):
+            inject_block = (
+                MIDFLIGHT_START + "\n" + inject_block + "\n" + MIDFLIGHT_END
+            )
         return inject_block
 
     async def _build_steer_message(self, items: list, cfg: dict, sid: str):
@@ -1642,6 +1651,7 @@ class MidflightMessagePlugin(BasePlugin):
             "template": self.template,
             "inject_hint": self.inject_hint,
             "inject_hint_text": self.inject_hint_text,
+            "inject_marker": self.inject_marker,
             "inject_timeout_steps": self.inject_timeout_steps,
             "inject_grace_seconds": self.inject_grace_seconds,
             "system_trigger_passthrough": self.system_trigger_passthrough,

@@ -194,6 +194,12 @@ bot:  （下一个工具边界即停止后续步骤，已完成的部分保留�
 <details>
 <summary><b>更新日志</b>（点击展开）</summary>
 
+### v1.5.0
+
+- 新增 `inject_marker`（默认开）：每次流入内容用 `[[MIDFLIGHT_INBOX_START]]` / `[[MIDFLIGHT_INBOX_END]]` 包住，包含全部用户消息与引导语；当前主 LLM 能看到边界，记忆插件可稳定解析。
+- 关闭 `inject_marker` 后完全恢复旧格式；不改变注入通道、停止词、配额、去重、消息顺序与过滤语义。
+- 新增 marker 开关回归测试（默认包裹、关闭无标记）。
+
 ### v1.4.0
 
 - **新增注入模式 `injection_mode`（配置项开头）**：`tool_result` 保持旧工具结果通道（2.x/3.2 beta 兼容）；`steer` 在 3.2.0+ 的活跃回合把普通内容（文本/媒体/通知）改为真正的 user 消息，图片 native 用 content parts；系统触发按 `system_trigger_passthrough`（false→steer，true→放行新轮），停止词仍 `event.stop`，control 批次原样放行。steer 模式不使用 tool_result；steer False/配额不足只 defer/新轮；无 steer 接口/失败自动回退 tool_result。
