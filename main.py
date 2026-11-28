@@ -495,8 +495,13 @@ class MidflightMessagePlugin(BasePlugin):
             self._log_debug("steer 原生图片构建失败（已忽略，继续文本流入）")
         return []
 
-    async def _format_inject_block(self, injectable: list, cfg: dict) -> str:
-        """把可注入消息（及引导语）格式化成官方样式文本块。"""
+    async def _format_inject_block(self, injectable: list, cfg: dict, *, clean: bool = False) -> str:
+        """把可注入消息（及引导语）格式化成官方样式文本块。
+
+        clean=True（steer 通道）：只输出官方消息行本身 —— 不附加引导语、不加
+        marker。steer 的卖点就是"和正常用户消息一模一样"，任何工程文本都会
+        破坏这个语义（也会白白占用 token）。引导语只属于 tool_result 通道。
+        """
         lines = []
         n = 0
         for msg_event, text in injectable:
@@ -528,9 +533,9 @@ class MidflightMessagePlugin(BasePlugin):
             else:
                 lines.append(self._format_native(msg_event, native))
         inject_block = "\n".join(line for line in lines if line)
-        if inject_block.strip() and cfg.get("inject_hint") and cfg.get("inject_hint_text"):
+        if not clean and inject_block.strip() and cfg.get("inject_hint") and cfg.get("inject_hint_text"):
             inject_block = inject_block + "\n" + cfg["inject_hint_text"]
-        if inject_block.strip() and cfg.get("inject_marker", True):
+        if not clean and inject_block.strip() and cfg.get("inject_marker", True):
             inject_block = (
                 MIDFLIGHT_START + "\n" + inject_block + "\n" + MIDFLIGHT_END
             )
@@ -538,7 +543,7 @@ class MidflightMessagePlugin(BasePlugin):
 
     async def _build_steer_message(self, items: list, cfg: dict, sid: str):
         """构造 steer 用的 str 或 OpenAIMessage（含 native 图片 parts）。"""
-        block = await self._format_inject_block(items, cfg)
+        block = await self._format_inject_block(items, cfg, clean=True)
         if not block.strip():
             return None
         parts = []

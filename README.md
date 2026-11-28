@@ -196,9 +196,10 @@ bot:  （下一个工具边界即停止后续步骤，已完成的部分保留�
 
 ### v1.5.0
 
-- 新增 `inject_marker`（默认开）：每次流入内容用 `[[MIDFLIGHT_INBOX_START]]` / `[[MIDFLIGHT_INBOX_END]]` 包住，包含全部用户消息与引导语；当前主 LLM 能看到边界，记忆插件可稳定解析。
-- 关闭 `inject_marker` 后完全恢复旧格式；不改变注入通道、停止词、配额、去重、消息顺序与过滤语义。
-- 新增 marker 开关回归测试（默认包裹、关闭无标记）。
+- **steer 通道正文纯净**：不再附加引导语与边界标记，注入内容就是一条标准官方格式的 user 消息（`[时间] [message_id] [user_nickname/user_id] | 内容`），与正常聊天完全一致。引导语本来就是 tool_result 通道的产物（"工具结果里夹了新消息"），放进 user 消息里既多余又占 token。
+- **tool_result 通道**：新增 `inject_marker`（默认开），用 `[[MIDFLIGHT_INBOX_START]]` / `[[MIDFLIGHT_INBOX_END]]` 包住流入内容，便于主 LLM 与下游插件识别边界；`inject_hint` / `inject_hint_text` 保持原行为。
+- 不改变注入通道选择、停止词、配额、去重、消息顺序与过滤语义。
+- 新增回归测试：steer 正文不含引导语/标记、tool_result 默认包裹且可关闭、关闭后完全回退旧格式。
 
 ### v1.4.0
 

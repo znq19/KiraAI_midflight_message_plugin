@@ -310,6 +310,51 @@ async def case_no_steer_api(path):
     return {"无 steer 接口自动回退 tool_result": True}
 
 
+def _steer_text(message):
+    """steer payload 可能是 str，也可能是带 content parts 的 OpenAIMessage。"""
+    if isinstance(message, str):
+        return message
+    content = getattr(message, "content", "")
+    if isinstance(content, list):
+        return "\n".join(
+            str(part.get("text") or "")
+            for part in content
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+    return str(content or "")
+
+
+async def case_steer_body_clean(path):
+    """steer 通道正文必须与正常用户消息一致：无引导语、无边界标记。"""
+    p, ctx = await make(path, cfg())
+    ev = await start(p)
+    ctx.get_buffer(SID).buffer.append(H.BufferedShim(H.FakeMessage("301", "m1")))
+    await step(p, ev, 1)
+    await p._handle_tool_result(ev, H.FakeToolResult())
+    assert len(ctx.steer_calls) == 1, ctx.steer_calls
+    body = _steer_text(ctx.steer_calls[0][1])
+    assert "HINT" not in body, body
+    assert "MIDFLIGHT_INBOX" not in body, body
+    assert "[message_id: 301]" in body, body
+    assert body.strip().endswith("| m1"), body
+    await p.terminate()
+    return {"steer 无引导语": True, "steer 无标记": True, "官方行完整": True}
+
+
+async def case_tool_result_keeps_hint_and_marker(path):
+    """tool_result 通道保持引导语 + 边界标记（旧行为）。"""
+    p, ctx = await make(path, cfg(mode="tool_result"))
+    ev = await start(p)
+    ctx.get_buffer(SID).buffer.append(H.BufferedShim(H.FakeMessage("311", "m1")))
+    await step(p, ev, 1)
+    t = H.FakeToolResult()
+    await p._handle_tool_result(ev, t)
+    assert "HINT" in t.text, t.text
+    assert "[[MIDFLIGHT_INBOX_START]]" in t.text and "[[MIDFLIGHT_INBOX_END]]" in t.text, t.text
+    await p.terminate()
+    return {"tool_result 保留引导语": True, "tool_result 保留标记": True}
+
+
 async def main():
     path = sys.argv[1] if len(sys.argv) > 1 else str(HERE.parent)
     path = str(Path(path).parent) if Path(path).is_file() else str(Path(path))
@@ -317,7 +362,8 @@ async def main():
     for case in (case_batch_steer_true, case_batch_steer_false, case_tool_steer,
                  case_tool_steer_false, case_stop_and_control, case_system_trigger_a,
                  case_media_and_notice, case_quota_idle_final_toolresult,
-                 case_no_steer_api):
+                 case_no_steer_api, case_steer_body_clean,
+                 case_tool_result_keeps_hint_and_marker):
         results.append(await case(path))
     for r in results:
         print("  PASS", r)

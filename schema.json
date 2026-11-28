@@ -9,7 +9,7 @@
         "options": ["tool_result", "steer"],
         "default": "tool_result",
         "name": "注入模式",
-        "hint": "tool_result＝旧模式：所有内容经工具结果注入，兼容 2.x/3.2 beta，模型看到的是 tool 内容。steer＝3.2.0+ 活跃回合的普通内容（含媒体/通知）改为 user 消息，语义更自然；系统触发仍按 passthrough、停止词仍 event.stop；无 steer 接口/失败自动回退 tool_result。steer 可能改变模型行为，且 turn 被 stop 时已接受消息可能被跳过。"
+        "hint": "tool_result＝旧模式：所有内容经工具结果注入，兼容 2.x/3.2 beta，模型看到的是 tool 内容。steer＝3.2.0+ 活跃回合的普通内容（含媒体/通知）改为 user 消息，正文与正常用户消息完全一致（不附加引导语、不加边界标记），语义更自然；系统触发仍按 passthrough、停止词仍 event.stop；无 steer 接口/失败自动回退 tool_result。steer 可能改变模型行为，且 turn 被 stop 时已接受消息可能被跳过。"
       },
       "enabled": {
         "type": "switch",
@@ -203,19 +203,19 @@
         "type": "switch",
         "default": true,
         "name": "流入引导语",
-        "hint": "开启后，每次流入会在消息末尾附一句给 bot 的引导（只进上下文，不会发出去），提醒它可以一边用 <msg> 回你一两句、一边继续干活。关掉则完全不附加。"
+        "hint": "仅 tool_result 通道生效：在工具结果末尾附一句给 bot 的引导（只进上下文，不会发出去），提醒它可以一边用 <msg> 回你一两句、一边继续干活。steer 通道始终不附加引导语——它的正文必须和正常用户消息完全一致。"
       },
       "inject_hint_text": {
         "type": "textarea",
         "default": "（以上是任务途中收到的新消息。回复规则：如果新消息需要你回应，必须在本轮回复中先输出 <msg><text>回应内容</text></msg>，再继续调用工具——发消息和继续任务在同一轮里同时进行，不要等任务结束才回。如果新消息不需要回应，直接继续任务即可。）",
         "name": "引导语内容",
-        "hint": "留空 = 用默认引导语。改它可以调整 bot 边回边干的积极性。"
+        "hint": "仅 tool_result 通道生效。留空 = 用默认引导语；改它可以调整 bot 边回边干的积极性。steer 通道不使用本项。"
       },
       "inject_marker": {
         "type": "switch",
         "default": true,
         "name": "插话边界标记",
-        "hint": "默认开：每次流入内容用 [[MIDFLIGHT_INBOX_START]] / [[MIDFLIGHT_INBOX_END]] 包住，当前主 LLM 能看到这个边界，记忆插件也能稳定解析。关闭后恢复旧行为，不加标记。"
+        "hint": "仅 tool_result 通道生效：每次流入内容用 [[MIDFLIGHT_INBOX_START]] / [[MIDFLIGHT_INBOX_END]] 包住，供主 LLM 与下游插件识别边界。steer 通道不加任何标记（保持正文纯净）；关闭后 tool_result 也不加标记。"
       }
     }
   },
