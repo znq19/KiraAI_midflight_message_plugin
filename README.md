@@ -194,6 +194,13 @@ bot:  （下一个工具边界即停止后续步骤，已完成的部分保留�
 <details>
 <summary><b>更新日志</b>（点击展开）</summary>
 
+### v1.5.0
+
+- **steer 通道正文纯净**：不再附加引导语与边界标记，注入内容就是一条标准官方格式的 user 消息（`[时间] [message_id] [user_nickname/user_id] | 内容`），与正常聊天完全一致。引导语本来就是 tool_result 通道的产物（"工具结果里夹了新消息"），放进 user 消息里既多余又占 token。
+- **tool_result 通道**：新增 `inject_marker`（默认开），用 `[[MIDFLIGHT_INBOX_START]]` / `[[MIDFLIGHT_INBOX_END]]` 包住流入内容，便于主 LLM 与下游插件识别边界；`inject_hint` / `inject_hint_text` 保持原行为。
+- 不改变注入通道选择、停止词、配额、去重、消息顺序与过滤语义。
+- 新增回归测试：steer 正文不含引导语/标记、tool_result 默认包裹且可关闭、关闭后完全回退旧格式。
+
 ### v1.4.0
 
 - **新增注入模式 `injection_mode`（配置项开头）**：`tool_result` 保持旧工具结果通道（2.x/3.2 beta 兼容）；`steer` 在 3.2.0+ 的活跃回合把普通内容（文本/媒体/通知）改为真正的 user 消息，图片 native 用 content parts；系统触发按 `system_trigger_passthrough`（false→steer，true→放行新轮），停止词仍 `event.stop`，control 批次原样放行。steer 模式不使用 tool_result；steer False/配额不足只 defer/新轮；无 steer 接口/失败自动回退 tool_result。

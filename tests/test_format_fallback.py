@@ -81,6 +81,23 @@ async def main():
     tpl = plugin._render_template("{group_nickname}", make_event(m6), "hi", 1)
     check("F6 模板变量 {group_nickname}", tpl == "群名片Z", tpl)
 
+    ev6 = make_event(m6)
+    cfg = plugin._eff_config(None)
+    block = await plugin._format_inject_block([(ev6, "hi")], cfg)
+    check("F7 marker 默认包裹消息和引导语",
+          block.startswith("[[MIDFLIGHT_INBOX_START]]")
+          and block.rstrip().endswith("[[MIDFLIGHT_INBOX_END]]")
+          and "HINT" in block, block)
+    plugin.inject_marker = False
+    try:
+        raw = await plugin._format_inject_block(
+            [(ev6, "hi")], plugin._eff_config(None)
+        )
+        check("F8 marker 关闭后旧格式",
+              "MIDFLIGHT_INBOX" not in raw and raw.endswith("HINT"), raw)
+    finally:
+        plugin.inject_marker = True
+
     failed = [label for label, ok in RESULTS if not ok]
     print(f"\nTOTAL {len(RESULTS)} — {len(RESULTS) - len(failed)} passed, {len(failed)} failed")
     if failed:

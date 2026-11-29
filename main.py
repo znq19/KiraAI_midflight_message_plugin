@@ -34,6 +34,10 @@ from core.chat.message_elements import (
 )
 
 
+# midflight 注入块边界：给主 LLM 看，也供记忆插件稳定识别。
+MIDFLIGHT_START = "[[MIDFLIGHT_INBOX_START]]"
+MIDFLIGHT_END = "[[MIDFLIGHT_INBOX_END]]"
+
 # 已消费 message_id 的存活时间（秒）
 DEDUP_TTL = 600
 # 自动读取官方配置失败时的保守内置兜底
@@ -79,7 +83,7 @@ OVERRIDABLE_KEYS = {
     "whitelist_enabled", "whitelist_users", "max_inject_per_run",
     "max_inject_per_step",
     "freshness_seconds", "max_length", "block_patterns", "template",
-    "inject_hint", "inject_hint_text", "inject_timeout_steps",
+    "inject_hint", "inject_hint_text", "inject_marker", "inject_timeout_steps",
     "inject_grace_seconds", "debug",
     "system_trigger_passthrough", "notice_skip_stop",
 }
@@ -212,6 +216,7 @@ class MidflightMessagePlugin(BasePlugin):
         self.template = str(inject.get("template", "") or "")
         self.inject_hint = bool(inject.get("inject_hint", True))
         self.inject_hint_text = str(inject.get("inject_hint_text", "") or "") or DEFAULT_INJECT_HINT
+        self.inject_marker = bool(inject.get("inject_marker", True))
 
         media = cfg.get("section_media", {}) or {}
         # 媒体流入开关：语音/图片/文件/合并转发，默认全部允许
@@ -490,8 +495,13 @@ class MidflightMessagePlugin(BasePlugin):
             self._log_debug("steer 原生图片构建失败（已忽略，继续文本流入）")
         return []
 
-    async def _format_inject_block(self, injectable: list, cfg: dict) -> str:
-        """把可注入消息（及引导语）格式化成官方样式文本块。"""
+    async def _format_inject_block(self, injectable: list, cfg: dict, *, clean: bool = False) -> str:
+        """把可注入消息（及引导语）格式化成官方样式文本块。
+
+        clean=True（steer 通道）：只输出官方消息行本身 —— 不附加引导语、不加
+        marker。steer 的卖点就是"和正常用户消息一模一样"，任何工程文本都会
+        破坏这个语义（也会白白占用 token）。引导语只属于 tool_result 通道。
+        """
         lines = []
         n = 0
         for msg_event, text in injectable:
@@ -523,13 +533,17 @@ class MidflightMessagePlugin(BasePlugin):
             else:
                 lines.append(self._format_native(msg_event, native))
         inject_block = "\n".join(line for line in lines if line)
-        if inject_block.strip() and cfg.get("inject_hint") and cfg.get("inject_hint_text"):
+        if not clean and inject_block.strip() and cfg.get("inject_hint") and cfg.get("inject_hint_text"):
             inject_block = inject_block + "\n" + cfg["inject_hint_text"]
+        if not clean and inject_block.strip() and cfg.get("inject_marker", True):
+            inject_block = (
+                MIDFLIGHT_START + "\n" + inject_block + "\n" + MIDFLIGHT_END
+            )
         return inject_block
 
     async def _build_steer_message(self, items: list, cfg: dict, sid: str):
         """构造 steer 用的 str 或 OpenAIMessage（含 native 图片 parts）。"""
-        block = await self._format_inject_block(items, cfg)
+        block = await self._format_inject_block(items, cfg, clean=True)
         if not block.strip():
             return None
         parts = []
@@ -1642,6 +1656,7 @@ class MidflightMessagePlugin(BasePlugin):
             "template": self.template,
             "inject_hint": self.inject_hint,
             "inject_hint_text": self.inject_hint_text,
+            "inject_marker": self.inject_marker,
             "inject_timeout_steps": self.inject_timeout_steps,
             "inject_grace_seconds": self.inject_grace_seconds,
             "system_trigger_passthrough": self.system_trigger_passthrough,
