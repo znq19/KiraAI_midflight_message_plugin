@@ -34,6 +34,14 @@ from core.chat.message_elements import (
 )
 
 
+def _on_batch_received(priority=Priority.SYS_HIGH):
+    """3.5.5+ 的 @on.im_batch_received；旧框架没有该钩子时退化为无注册。"""
+    deco = getattr(on, "im_batch_received", None)
+    if deco is None:
+        return lambda func: func
+    return deco(priority=priority)
+
+
 # midflight 注入块边界：给主 LLM 看，也供记忆插件稳定识别。
 MIDFLIGHT_START = "[[MIDFLIGHT_INBOX_START]]"
 MIDFLIGHT_END = "[[MIDFLIGHT_INBOX_END]]"
@@ -246,6 +254,8 @@ class MidflightMessagePlugin(BasePlugin):
         self._finished_run: dict[str, str] = {}
         # {sid: [(批次消息 shim, 纯文本, 入队时间)]} —— 批次拦截来的待注入消息
         self._pending_inject: dict[str, list] = {}
+        # {sid: asyncio.Lock} —— 3.5.5+ im_batch_received 同会话并发批次串行处理
+        self._received_locks: dict[str, asyncio.Lock] = {}
         # {dedup_key: ts} —— 已被看门狗"释放过"的消息（放行标记）：
         # 还原回缓冲后它们会随下次 flush 重新成批次，这张表保证不再被本插件拦截
         # （防"还原 → 重新成批 → 又被拦"死循环）。TTL 与 _consumed 一致。
@@ -398,6 +408,10 @@ class MidflightMessagePlugin(BasePlugin):
             self._last_gc = 0.0
         except Exception:
             pass
+        try:
+            self._received_locks.clear()
+        except Exception:
+            pass
         logger.info("[Midflight] 消息流入插件已卸载")
 
     # ============ 注入通道：工具结果边界 ============
@@ -475,7 +489,8 @@ class MidflightMessagePlugin(BasePlugin):
             if not any(True for _ in self._iter_image_elements(chain)):
                 return []
             msg_str = str(getattr(message, "message_str", "") or "")
-            native_marker = ("[Image attached]" in msg_str or "[Sticker attached]" in msg_str)
+            # 3.5.5 起 native 渲染带 ", file_path: ..."（[Image attached, file_path: ...]）
+            native_marker = ("[Image attached" in msg_str or "[Sticker attached" in msg_str)
             global_mode = str(
                 self._read_core_config("bot_config.capabilities.image_recognition.mode") or ""
             )
@@ -916,6 +931,40 @@ class MidflightMessagePlugin(BasePlugin):
             await self._finish_run(sid)
         except Exception:
             logger.exception("[Midflight] final_result 处理异常（已自捕获）")
+
+    @_on_batch_received(priority=Priority.SYS_HIGH)
+    async def on_batch_received(self, event: KiraMessageBatchEvent, *_):
+        """3.5.5+：在会话轮次锁之前拦截运行中的批次。
+
+        同一会话的 received 批次可能并发进入；用 per-sid 锁串行，保证先到的
+        批次先处理、避免 await 期间后到批次先拿 session lock。只在已有活动轮时
+        介入；空闲批次放行，让聊天插件自己预约闸门/合并。
+        """
+        try:
+            if not self.enabled:
+                return
+            if getattr(event, "is_stopped", False):
+                return
+            sid = getattr(event, "sid", None)
+            if not sid:
+                return
+            if self._get_active_run(sid) is None:
+                return
+            extra = getattr(event, "extra", None) or {}
+            if (extra.get("_qm_self") or extra.get("merger_handoff")
+                    or extra.get("_subagent_stub") or getattr(event, "is_subagent_stub", False)
+                    or self._is_control_batch(event)):
+                return
+            lock = self._received_locks.get(sid)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._received_locks[sid] = lock
+            async with lock:
+                if self._get_active_run(sid) is None:
+                    return
+                await self.on_batch_dedup(event)
+        except Exception:
+            logger.exception("[Midflight] on_batch_received 异常（已自捕获）")
 
     @on.im_batch_message(priority=Priority.SYS_HIGH)
     async def on_batch_dedup(self, event: KiraMessageBatchEvent, *_):

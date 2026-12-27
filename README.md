@@ -194,6 +194,12 @@ bot:  （下一个工具边界即停止后续步骤，已完成的部分保留�
 <details>
 <summary><b>更新日志</b>（点击展开）</summary>
 
+### v1.5.1
+
+- **适配 KiraAI v3.5.5 `on.im_batch_received`**：新增特性探测的早期钩子（旧框架无该钩子时零注册）。已有活动轮次时在**会话轮次锁之前**拦截批次（同会话 received 批次用 per-sid 锁串行，避免 await 期间后到批次先拿锁）；原 `on_batch_dedup` 保留为 3.5.2–3.5.4 回退与后置兜底。原型：轮次中外部 flush 场景 2 次 LLM/未注入 → 1 次 LLM/注入成功。
+- **修复 3.5.5 native 图片/表情标记识别**：`[Image attached, file_path: ...]` / `[Sticker attached, file_path: ...]` 仍能被 steer 原生 parts 正确识别（旧判断 `"[Image attached]"` 带路径后失效）。
+- 版本 1.5.0 → 1.5.1
+
 ### v1.5.0
 
 - **steer 通道正文纯净**：不再附加引导语与边界标记，注入内容就是一条标准官方格式的 user 消息（`[时间] [message_id] [user_nickname/user_id] | 内容`），与正常聊天完全一致。引导语本来就是 tool_result 通道的产物（"工具结果里夹了新消息"），放进 user 消息里既多余又占 token。
